@@ -1038,6 +1038,27 @@
         // For Mexico: use text input and fill with province name
         $(".state-text").val(option.ProvinceName || option.Province);
         $("#stateLabel").val(option.ProvinceCode);
+
+        // If Mexico's states came from the CountriesNow API, the dropdown is
+        // shown instead of the text box: select the matching state there.
+        var $mxDropdown = $(".state-dropdown");
+        if ($mxDropdown.is(":visible")) {
+          var normalize = function (s) {
+            return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+          };
+          var wanted = normalize(option.ProvinceName || option.Province);
+          var match = $mxDropdown.find("option").filter(function () {
+            return this.value && normalize(this.value) === wanted;
+          }).first();
+          if (match.length) {
+            $mxDropdown.val(match.val());
+            $(".state-text").val(match.val());
+          } else {
+            // No matching state in the list: show the text box with the value
+            $mxDropdown.hide();
+            $(".state-text").show();
+          }
+        }
       }
       
       // Clear the dropdown

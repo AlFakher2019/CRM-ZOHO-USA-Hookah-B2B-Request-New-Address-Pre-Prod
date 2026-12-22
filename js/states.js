@@ -105,6 +105,56 @@ var States = {
 
 var countriesWithState = ["USA", "CAN"];
 
+// States loaded from the CountriesNow API, keyed by ISO3 code:
+// { MEX: [{ name: "Aguascalientes", state_code: "AGU" }, ...], ... }
+// USA and CAN keep using the static lists above (their option values are
+// tied to the Loqate autofill and the state code field).
+// If the API is down this stays empty and the form behaves as before.
+var apiStates = {};
+var apiStatesLoaded = false;
+var COUNTRIES_NOW_API = "https://countriesnow.space/api/v0.1/countries/states";
+
+function loadApiStates(onDone) {
+  if (typeof fetch !== "function") return;
+  var controller =
+    typeof AbortController === "function" ? new AbortController() : null;
+  var timer = setTimeout(function () {
+    if (controller) controller.abort();
+  }, 10000);
+
+  fetch(COUNTRIES_NOW_API, controller ? { signal: controller.signal } : {})
+    .then(function (res) {
+      if (!res.ok) throw new Error("CountriesNow API HTTP " + res.status);
+      return res.json();
+    })
+    .then(function (json) {
+      clearTimeout(timer);
+      if (!json || json.error || !Array.isArray(json.data)) {
+        throw new Error("CountriesNow API returned no data");
+      }
+      json.data.forEach(function (c) {
+        if (c && c.iso3 && Array.isArray(c.states)) {
+          apiStates[c.iso3] = c.states;
+        }
+      });
+      apiStatesLoaded = true;
+      if (onDone) onDone();
+    })
+    .catch(function (err) {
+      clearTimeout(timer);
+      console.warn("CountriesNow API unavailable, using static states:", err);
+    });
+}
+
+// True when the country should show a state dropdown filled from the API.
+function hasApiStates(countryCode) {
+  return (
+    countriesWithState.indexOf(countryCode) === -1 &&
+    Array.isArray(apiStates[countryCode]) &&
+    apiStates[countryCode].length > 0
+  );
+}
+
 var original_zf_MandArray = [
   "Email",
   "Address_AddressLine1",
@@ -162,6 +212,13 @@ countySel.value="USA";
           States[selectedCountryCode][state]
         );
       }
+    } else if (hasApiStates(selectedCountryCode)) {
+      // Other countries: states from the CountriesNow API
+      stateText.value = "";
+      cityText.value = "";
+      zipText.value = "";
+      stateLabel.value = "";
+      fillApiStateOptions(selectedCountryCode);
     } else {
       stateDropdown.style.display = "none";
       stateText.style.display = "block";
@@ -169,6 +226,34 @@ countySel.value="USA";
       cityText.value = "";
       zipText.value = "";
       stateLabel.value = "";
+    }
+  }
+
+  // Show the state dropdown with the API states (value = state name, so the
+  // Address_Region field gets the same text a user would have typed).
+  function fillApiStateOptions(countryCode) {
+    stateDropdown.length = 1;
+    stateDropdown.selectedIndex = 0;
+    apiStates[countryCode].forEach(function (s) {
+      stateDropdown.options[stateDropdown.options.length] = new Option(
+        s.name,
+        s.name
+      );
+    });
+    stateDropdown.style.display = "block";
+    stateText.style.display = "none";
+  }
+
+  // When the API answers after a country is already selected, switch that
+  // country to the dropdown without clearing anything the user entered.
+  function onApiStatesLoaded() {
+    var code = countySel.value;
+    if (
+      hasApiStates(code) &&
+      stateDropdown.style.display === "none" &&
+      stateText.value === ""
+    ) {
+      fillApiStateOptions(code);
     }
   }
 
@@ -182,6 +267,9 @@ countySel.value="USA";
     stateLabel.value = "";
     if (countySel.value == "USA") {
       stateLabel.value = stateDropdown.selectedOptions[0].innerHTML;
+    } else if (hasApiStates(countySel.value)) {
+      // Same value the state text box used to put here
+      stateLabel.value = stateDropdown.value;
     }
   }
   function removeRequired() {
@@ -210,6 +298,7 @@ countySel.value="USA";
   }
   //   // Initial setup
   updateStateDropdown();
+  loadApiStates(onApiStatesLoaded);
   //updateArray();
 
   stateText.addEventListener("input", myFunction);
